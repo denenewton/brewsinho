@@ -13,7 +13,6 @@
         "~/Library/Caches/com.microsoft.VSCode"
       ]
     },
-
     "chrome": {
       "name": "Google Chrome",
       "version": "latest",
@@ -27,7 +26,6 @@
         "~/Library/Caches/Google/Chrome"
       ]
     },
-
     "firefox": {
       "name": "Firefox",
       "version": "latest",
@@ -41,7 +39,6 @@
         "~/Library/Caches/Firefox"
       ]
     },
-
     "spotify": {
       "name": "Spotify",
       "version": "latest",
@@ -55,7 +52,6 @@
         "~/Library/Caches/com.spotify.client"
       ]
     },
-
     "discord": {
       "name": "Discord",
       "version": "latest",
@@ -69,7 +65,6 @@
         "~/Library/Caches/com.hnc.Discord"
       ]
     },
-
     "slack": {
       "name": "Slack",
       "version": "latest",
@@ -83,7 +78,6 @@
         "~/Library/Caches/com.tinyspeck.slackmacgap"
       ]
     },
-
     "postman": {
       "name": "Postman",
       "version": "latest",
@@ -96,7 +90,6 @@
         "~/Library/Application Support/Postman"
       ]
     },
-
     "iterm2": {
       "name": "iTerm2",
       "version": "latest",
@@ -109,7 +102,6 @@
         "~/Library/Preferences/com.googlecode.iterm2.plist"
       ]
     },
-
     "docker": {
       "name": "Docker Desktop",
       "version": "latest",
@@ -123,7 +115,6 @@
         "~/Library/Application Support/Docker Desktop"
       ]
     },
-
     "notion": {
       "name": "Notion",
       "version": "latest",
@@ -136,7 +127,6 @@
         "~/Library/Application Support/Notion"
       ]
     },
-
     "obsidian": {
       "name": "Obsidian",
       "version": "latest",
@@ -149,7 +139,6 @@
         "~/Library/Application Support/obsidian"
       ]
     },
-
     "figma": {
       "name": "Figma",
       "version": "latest",
@@ -162,7 +151,6 @@
         "~/Library/Application Support/Figma"
       ]
     },
-
     "vlc": {
       "name": "VLC",
       "version": "latest",
@@ -173,6 +161,128 @@
       "sha256": null,
       "uninstall": [
         "~/Library/Application Support/org.videolan.vlc"
+      ]
+    },
+    "github_desktop": {
+      "name": "GitHub Desktop",
+      "version": "latest",
+      "intel": "https://central.github.com/deployments/desktop/desktop/latest/darwin",
+      "arm": "https://central.github.com/deployments/desktop/desktop/latest/darwin",
+      "type": "dmg",
+      "app": "GitHub Desktop.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/GitHub Desktop"
+      ]
+    },
+    "zoom": {
+      "name": "Zoom",
+      "version": "latest",
+      "intel": "https://zoom.us/client/latest/Zoom.pkg",
+      "arm": "https://zoom.us/client/latest/Zoom.pkg",
+      "type": "pkg",
+      "app": "zoom.us.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/zoom.us"
+      ]
+    },
+    "microsoft_teams": {
+      "name": "Microsoft Teams",
+      "version": "latest",
+      "intel": "https://go.microsoft.com/fwlink/?linkid=869428",
+      "arm": "https://go.microsoft.com/fwlink/?linkid=869428",
+      "type": "pkg",
+      "app": "Microsoft Teams.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Microsoft/Teams"
+      ]
+    },
+    "whatsapp": {
+      "name": "WhatsApp Desktop",
+      "version": "latest",
+      "intel": "https://web.whatsapp.com/desktop/mac/files/WhatsApp.dmg",
+      "arm": "https://web.whatsapp.com/desktop/mac/files/WhatsApp.dmg",
+      "type": "dmg",
+      "app": "WhatsApp.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/WhatsApp"
+      ]
+    },
+    "telegram": {
+      "name": "Telegram",
+      "version": "latest",
+      "intel": "https://telegram.org/dl/desktop/mac",
+      "arm": "https://telegram.org/dl/desktop/mac",
+      "type": "dmg",
+      "app": "Telegram.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Telegram Desktop"
+      ]
+    },
+    "signal": {
+      "name": "Signal",
+      "version": "latest",
+      "intel": "https://updates.signal.org/desktop/signal-mac.dmg",
+      "arm": "https://updates.signal.org/desktop/signal-mac.dmg",
+      "type": "dmg",
+      "app": "Signal.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Signal"
+      ]
+    },
+    "android_studio": {
+      "name": "Android Studio",
+      "version": "latest",
+      "intel": "https://redirector.gvt1.com/edgedl/android/studio/install/latest/android-studio.dmg",
+      "arm": "https://redirector.gvt1.com/edgedl/android/studio/install/latest/android-studio.dmg",
+      "type": "dmg",
+      "app": "Android Studio.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Google/AndroidStudio*"
+      ]
+    },
+    "blender": {
+      "name": "Blender",
+      "version": "latest",
+      "intel": "https://download.blender.org/release/Blender3.0/blender-3.0.0-macos.dmg",
+      "arm": "https://download.blender.org/release/Blender3.0/blender-3.0.0-macos-arm64.dmg",
+      "type": "dmg",
+      "app": "Blender.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Blender"
+      ]
+    },
+    "cursor": {
+      "name": "Cursor AI Editor",
+      "version": "latest",
+      "intel": "https://download.cursor.sh/mac",
+      "arm": "https://download.cursor.sh/mac",
+      "type": "dmg",
+      "app": "Cursor.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Cursor"
+      ]
+    },
+
+    "java": {
+      "name": "Eclipse Temurin JDK (OpenJDK)",
+      "version": "21 (LTS)",
+      "intel": "https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_x64_mac_hotspot.pkg",
+      "arm": "https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_aarch64_mac_hotspot.pkg",
+      "type": "pkg",
+      "app": "Java Virtual Machine",
+      "sha256": null,
+      "uninstall": [
+        "/Library/Java/JavaVirtualMachines",
+        "~/Library/Application Support/Java"
       ]
     }
   }
