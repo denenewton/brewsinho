@@ -1,0 +1,86 @@
+{
+  "packages": {
+    "vscode": {
+      "name": "Visual Studio Code",
+      "intel": "https://update.code.visualstudio.com/latest/darwin/stable",
+      "arm": "https://update.code.visualstudio.com/latest/darwin-arm64/stable",
+      "type": "zip",
+      "app": "Visual Studio Code.app",
+      "uninstall": [
+        "~/Library/Application Support/Code",
+        "~/Library/Caches/com.microsoft.VSCode"
+      ]
+    },
+    "chrome": {
+      "name": "Google Chrome",
+      "intel": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
+      "arm": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
+      "type": "dmg",
+      "app": "Google Chrome.app",
+      "uninstall": [
+        "~/Library/Application Support/Google/Chrome",
+        "~/Library/Caches/Google/Chrome"
+      ]
+    },
+    "firefox": {
+      "name": "Firefox",
+      "intel": "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US",
+      "arm": "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US",
+      "type": "dmg",
+      "app": "Firefox.app",
+      "uninstall": [
+        "~/Library/Application Support/Firefox",
+        "~/Library/Caches/Firefox"
+      ]
+    },
+    "spotify": {
+      "name": "Spotify",
+      "intel": "https://download.scdn.co/Spotify.dmg",
+      "arm": "https://download.scdn.co/Spotify.dmg",
+      "type": "dmg",
+      "app": "Spotify.app",
+      "uninstall": [
+        "~/Library/Application Support/Spotify",
+        "~/Library/Caches/com.spotify.client"
+      ]
+    },
+    "discord": {
+      "name": "Discord",
+      "intel": "https://discord.com/api/download?platform=osx",
+      "arm": "https://discord.com/api/download?platform=osx",
+      "type": "dmg",
+      "app": "Discord.app",
+      "uninstall": [
+        "~/Library/Application Support/discord",
+        "~/Library/Caches/com.hnc.Discord"
+      ]
+    },
+    "slack": {
+      "name": "Slack",
+      "intel": "https://downloads.slack-edge.com/releases/macos/latest/Slack.dmg",
+      "arm": "https://downloads.slack-edge.com/releases/macos/latest/Slack.dmg",
+      "type": "dmg",
+      "app": "Slack.app",
+      "uninstall": [
+        "~/Library/Application Support/Slack",
+        "~/Library/Caches/com.tinyspeck.slackmacgap"
+      ]
+    },
+    "postman": {
+      "name": "Postman",
+      "intel": "https://dl.pstmn.io/download/latest/osx",
+      "arm": "https://dl.pstmn.io/download/latest/osx",
+      "type": "zip",
+      "app": "Postman.app",
+      "uninstall": ["~/Library/Application Support/Postman"]
+    },
+    "iterm2": {
+      "name": "iTerm",
+      "intel": "https://iterm2.com/downloads/stable/latest",
+      "arm": "https://iterm2.com/downloads/stable/latest",
+      "type": "zip",
+      "app": "iTerm.app",
+      "uninstall": ["~/Library/Preferences/com.googlecode.iterm2.plist"]
+    }
+  }
+}
