@@ -2,85 +2,178 @@
   "packages": {
     "vscode": {
       "name": "Visual Studio Code",
+      "version": "latest",
       "intel": "https://update.code.visualstudio.com/latest/darwin/stable",
       "arm": "https://update.code.visualstudio.com/latest/darwin-arm64/stable",
       "type": "zip",
       "app": "Visual Studio Code.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/Code",
         "~/Library/Caches/com.microsoft.VSCode"
       ]
     },
+
     "chrome": {
       "name": "Google Chrome",
+      "version": "latest",
       "intel": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
       "arm": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
       "type": "dmg",
       "app": "Google Chrome.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/Google/Chrome",
         "~/Library/Caches/Google/Chrome"
       ]
     },
+
     "firefox": {
       "name": "Firefox",
+      "version": "latest",
       "intel": "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US",
       "arm": "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US",
       "type": "dmg",
       "app": "Firefox.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/Firefox",
         "~/Library/Caches/Firefox"
       ]
     },
+
     "spotify": {
       "name": "Spotify",
+      "version": "latest",
       "intel": "https://download.scdn.co/Spotify.dmg",
       "arm": "https://download.scdn.co/Spotify.dmg",
       "type": "dmg",
       "app": "Spotify.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/Spotify",
         "~/Library/Caches/com.spotify.client"
       ]
     },
+
     "discord": {
       "name": "Discord",
+      "version": "latest",
       "intel": "https://discord.com/api/download?platform=osx",
       "arm": "https://discord.com/api/download?platform=osx",
       "type": "dmg",
       "app": "Discord.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/discord",
         "~/Library/Caches/com.hnc.Discord"
       ]
     },
+
     "slack": {
       "name": "Slack",
+      "version": "latest",
       "intel": "https://downloads.slack-edge.com/releases/macos/latest/Slack.dmg",
       "arm": "https://downloads.slack-edge.com/releases/macos/latest/Slack.dmg",
       "type": "dmg",
       "app": "Slack.app",
+      "sha256": null,
       "uninstall": [
         "~/Library/Application Support/Slack",
         "~/Library/Caches/com.tinyspeck.slackmacgap"
       ]
     },
+
     "postman": {
       "name": "Postman",
+      "version": "latest",
       "intel": "https://dl.pstmn.io/download/latest/osx",
       "arm": "https://dl.pstmn.io/download/latest/osx",
       "type": "zip",
       "app": "Postman.app",
-      "uninstall": ["~/Library/Application Support/Postman"]
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Postman"
+      ]
     },
+
     "iterm2": {
-      "name": "iTerm",
+      "name": "iTerm2",
+      "version": "latest",
       "intel": "https://iterm2.com/downloads/stable/latest",
       "arm": "https://iterm2.com/downloads/stable/latest",
       "type": "zip",
       "app": "iTerm.app",
-      "uninstall": ["~/Library/Preferences/com.googlecode.iterm2.plist"]
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Preferences/com.googlecode.iterm2.plist"
+      ]
+    },
+
+    "docker": {
+      "name": "Docker Desktop",
+      "version": "latest",
+      "intel": "https://desktop.docker.com/mac/main/amd64/Docker.dmg",
+      "arm": "https://desktop.docker.com/mac/main/arm64/Docker.dmg",
+      "type": "dmg",
+      "app": "Docker.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Containers/com.docker.docker",
+        "~/Library/Application Support/Docker Desktop"
+      ]
+    },
+
+    "notion": {
+      "name": "Notion",
+      "version": "latest",
+      "intel": "https://www.notion.so/desktop/mac/download",
+      "arm": "https://www.notion.so/desktop/mac/download",
+      "type": "dmg",
+      "app": "Notion.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Notion"
+      ]
+    },
+
+    "obsidian": {
+      "name": "Obsidian",
+      "version": "latest",
+      "intel": "https://github.com/obsidianmd/obsidian-releases/releases/latest/download/Obsidian.dmg",
+      "arm": "https://github.com/obsidianmd/obsidian-releases/releases/latest/download/Obsidian.dmg",
+      "type": "dmg",
+      "app": "Obsidian.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/obsidian"
+      ]
+    },
+
+    "figma": {
+      "name": "Figma",
+      "version": "latest",
+      "intel": "https://desktop.figma.com/mac/Figma.dmg",
+      "arm": "https://desktop.figma.com/mac/Figma.dmg",
+      "type": "dmg",
+      "app": "Figma.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/Figma"
+      ]
+    },
+
+    "vlc": {
+      "name": "VLC",
+      "version": "latest",
+      "intel": "https://get.videolan.org/vlc/last/macosx/vlc.dmg",
+      "arm": "https://get.videolan.org/vlc/last/macosx/vlc.dmg",
+      "type": "dmg",
+      "app": "VLC.app",
+      "sha256": null,
+      "uninstall": [
+        "~/Library/Application Support/org.videolan.vlc"
+      ]
     }
   }
 }
