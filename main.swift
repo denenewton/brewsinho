@@ -1,6 +1,80 @@
 import Foundation
 import CryptoKit
 
+// MARK: - ANSI Colors
+
+enum ANSI {
+    static let reset = "\u{001B}[0m"
+    static let bold = "\u{001B}[1m"
+
+    static let red = "\u{001B}[31m"
+    static let green = "\u{001B}[32m"
+    static let yellow = "\u{001B}[33m"
+    static let blue = "\u{001B}[34m"
+}
+
+// MARK: - Logger
+
+enum Log {
+    static func step(_ msg: String) {
+        print("\(ANSI.blue)➜ \(msg)\(ANSI.reset)")
+    }
+
+    static func info(_ msg: String) {
+        print("  \(msg)")
+    }
+
+    static func success(_ msg: String) {
+        print("\(ANSI.green)✔ \(msg)\(ANSI.reset)")
+    }
+
+    static func warn(_ msg: String) {
+        print("\(ANSI.yellow)⚠ \(msg)\(ANSI.reset)")
+    }
+
+    static func error(_ msg: String) {
+        print("\(ANSI.red)✖ \(msg)\(ANSI.reset)")
+    }
+}
+
+// MARK: - Progress Bar
+
+func progressBar(_ progress: Double) -> String {
+    let width = 30
+    let filled = Int(progress * Double(width))
+    let empty = width - filled
+
+    let bar = String(repeating: "█", count: filled) +
+              String(repeating: "░", count: empty)
+
+    return "[\(bar)] \(Int(progress * 100))%"
+}
+
+// MARK: - Spinner
+
+final class Spinner {
+    private let frames = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
+    private var running = false
+
+    func start(_ text: String) {
+        running = true
+        DispatchQueue.global().async {
+            var i = 0
+            while self.running {
+                print("\r\(self.frames[i % self.frames.count]) \(text)", terminator: "")
+                fflush(stdout)
+                usleep(100_000)
+                i += 1
+            }
+        }
+    }
+
+    func stop() {
+        running = false
+        print("\r", terminator: "")
+    }
+}
+
 // MARK: - Models
 
 struct PackageList: Codable {
@@ -22,7 +96,7 @@ struct Package: Codable {
     }
 }
 
-// MARK: - System
+// MARK: - Arch
 
 extension ProcessInfo {
     var isAppleSilicon: Bool {
@@ -39,24 +113,150 @@ extension ProcessInfo {
 
 // MARK: - Paths
 
-let home = FileManager.default.homeDirectoryForCurrentUser
-let base = home.appendingPathComponent(".mypm")
+let base = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent(".mypm")
 
-let sourcesFile = base.appendingPathComponent("sources.json")
-let cacheFile = base.appendingPathComponent("cache.json")
 let installedFile = base.appendingPathComponent("installed.json")
 
 func ensureDirs() {
     try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 }
 
-// MARK: - Errors
+// MARK: - SHA
 
-enum PMError: Error {
-    case invalidURL
-    case downloadFailed
-    case shaMismatch
-    case installFailed
+func sha256(file: String) -> String? {
+    guard let data = FileManager.default.contents(atPath: file) else { return nil }
+    let hash = SHA256.hash(data: data)
+    return hash.map { String(format: "%02x", $0) }.joined()
+}
+
+// MARK: - Downloader (REAL progress)
+
+final class Downloader: NSObject, URLSessionDownloadDelegate {
+
+    private var progressHandler: ((Double) -> Void)?
+    private var completion: ((URL?) -> Void)?
+
+    func download(url: URL,
+                  progress: @escaping (Double) -> Void,
+                  completion: @escaping (URL?) -> Void) {
+
+        self.progressHandler = progress
+        self.completion = completion
+
+        let session = URLSession(configuration: .default,
+                                 delegate: self,
+                                 delegateQueue: nil)
+
+        let task = session.downloadTask(with: url)
+        task.resume()
+    }
+
+    func urlSession(_ session: URLSession,
+                    downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        progressHandler?(p)
+    }
+
+    func urlSession(_ session: URLSession,
+                    downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        completion?(location)
+    }
+}
+
+// MARK: - Installer Core
+
+final class Installer {
+
+    func install(pkg: Package, name: String) -> Bool {
+
+        Log.step("Installing \(pkg.name)")
+
+        guard let url = URL(string: pkg.url()) else {
+            Log.error("Invalid URL")
+            return false
+        }
+
+        let downloader = Downloader()
+        let sem = DispatchSemaphore(value: 0)
+
+        var tmpPath: String?
+
+        downloader.download(url: url, progress: { p in
+            print("\r\(progressBar(p))", terminator: "")
+            fflush(stdout)
+        }, completion: { location in
+            print("")
+            guard let location else {
+                sem.signal()
+                return
+            }
+
+            let dest = "/tmp/\(UUID().uuidString).\(pkg.type)"
+
+            try? FileManager.default.moveItem(at: location,
+                                             to: URL(fileURLWithPath: dest))
+
+            tmpPath = dest
+            sem.signal()
+        })
+
+        sem.wait()
+
+        guard let file = tmpPath else {
+            Log.error("Download failed")
+            return false
+        }
+
+        // SHA
+        if let expected = pkg.sha256 {
+            Log.step("Verifying SHA256")
+            if sha256(file: file) != expected {
+                Log.error("SHA mismatch")
+                return false
+            }
+            Log.success("SHA OK")
+        }
+
+        // Install
+        switch pkg.type {
+
+        case "dmg":
+            return installDMG(file)
+
+        case "zip":
+            return shell("unzip -q -o \"\(file)\" -d /Applications") == 0
+
+        case "pkg":
+            return shell("sudo installer -pkg \"\(file)\" -target /") == 0
+
+        default:
+            return false
+        }
+    }
+
+    private func installDMG(_ path: String) -> Bool {
+
+        let mount = "/Volumes/mypm_\(UUID().uuidString)"
+
+        guard shell("hdiutil attach \"\(path)\" -mountpoint \"\(mount)\" -nobrowse -quiet") == 0 else {
+            return false
+        }
+
+        defer { shell("hdiutil detach \"\(mount)\" -quiet") }
+
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: mount),
+              let app = files.first(where: { $0.hasSuffix(".app") }) else {
+            return false
+        }
+
+        return shell("cp -R \"\(mount)/\(app)\" /Applications") == 0
+    }
 }
 
 // MARK: - Shell
@@ -71,328 +271,46 @@ func shell(_ cmd: String) -> Int32 {
     return task.terminationStatus
 }
 
-// MARK: - JSON
-
-func loadJSON<T: Decodable>(_ url: URL) -> T? {
-    guard let data = try? Data(contentsOf: url) else { return nil }
-    return try? JSONDecoder().decode(T.self, from: data)
-}
-
-func saveJSON<T: Encodable>(_ obj: T, to url: URL) {
-    if let data = try? JSONEncoder().encode(obj) {
-        try? data.write(to: url)
-    }
-}
-
-// MARK: - Normalize URL
-
-func normalizeGitHubURL(_ url: String) -> String {
-    var fixed = url
-
-    if fixed.contains("github.com") {
-        fixed = fixed
-            .replacingOccurrences(of: "github.com", with: "raw.githubusercontent.com")
-            .replacingOccurrences(of: "/blob/", with: "/")
-            .replacingOccurrences(of: "/refs/heads/", with: "/")
-    }
-
-    if fixed.hasSuffix("package.json") {
-        fixed = fixed.replacingOccurrences(of: "package.json", with: "packages.json")
-    }
-
-    return fixed
-}
-
-// MARK: - Sources
-
-func loadSources() -> [String] {
-    loadJSON(sourcesFile) ?? []
-}
-
-func saveSources(_ sources: [String]) {
-    saveJSON(sources, to: sourcesFile)
-}
-
-func addSource(_ url: String) {
-    let fixed = normalizeGitHubURL(url)
-
-    var sources = loadSources()
-    if !sources.contains(fixed) {
-        sources.append(fixed)
-        saveSources(sources)
-        print("✅ Tap adicionado:", fixed)
-    } else {
-        print("⚠️ Tap já existe")
-    }
-}
-
-// MARK: - Installed DB
-
-func loadInstalled() -> [String: String] {
-    loadJSON(installedFile) ?? [:]
-}
-
-func saveInstalled(_ db: [String: String]) {
-    saveJSON(db, to: installedFile)
-}
-
-// MARK: - Download
-
-func downloadFile(url: String, to path: String) throws {
-    guard let u = URL(string: url) else { throw PMError.invalidURL }
-
-    let sem = DispatchSemaphore(value: 0)
-    var ok = false
-
-    let task = URLSession.shared.downloadTask(with: u) { tmp, _, err in
-        defer { sem.signal() }
-        guard err == nil, let tmp else { return }
-
-        do {
-            try FileManager.default.moveItem(at: tmp, to: URL(fileURLWithPath: path))
-            ok = true
-        } catch {
-            ok = false
-        }
-    }
-
-    task.resume()
-
-    while task.state == .running {
-        let p = Int(task.progress.fractionCompleted * 100)
-        print("\r⬇️ \(p)%", terminator: "")
-        fflush(stdout)
-        usleep(200_000)
-    }
-
-    sem.wait()
-    print("")
-
-    if !ok {
-        throw PMError.downloadFailed
-    }
-}
-
-// MARK: - SHA256
-
-func sha256(file: String) -> String? {
-    guard let data = FileManager.default.contents(atPath: file) else { return nil }
-    let hash = SHA256.hash(data: data)
-    return hash.map { String(format: "%02x", $0) }.joined()
-}
-
-// MARK: - Fetch
-
-func fetchPackages(from src: String) -> PackageList? {
-    if src.starts(with: "http") {
-        return fetchRemote(src)
-    } else {
-        return loadJSON(URL(fileURLWithPath: src))
-    }
-}
-
-func fetchRemote(_ url: String) -> PackageList? {
-    print("🌐 Atualizando:", url)
-
-    guard let u = URL(string: url) else {
-        print("❌ URL inválida")
-        return loadJSON(cacheFile)
-    }
-
-    do {
-        let data = try Data(contentsOf: u)
-
-        if let txt = String(data: data, encoding: .utf8),
-           txt.contains("<html") {
-            print("❌ HTML recebido (URL errada)")
-            return loadJSON(cacheFile)
-        }
-
-        let decoded = try JSONDecoder().decode(PackageList.self, from: data)
-        try? data.write(to: cacheFile)
-
-        print("✅ OK")
-        return decoded
-
-    } catch {
-        print("⚠️ Falha:", error.localizedDescription)
-        print("📦 Usando cache")
-        return loadJSON(cacheFile)
-    }
-}
-
-// MARK: - DMG
-
-func installDMG(_ path: String) throws {
-    let mount = "/Volumes/mypm_\(UUID().uuidString)"
-
-    guard shell("hdiutil attach \"\(path)\" -mountpoint \"\(mount)\" -nobrowse -quiet") == 0 else {
-        throw PMError.installFailed
-    }
-
-    defer { shell("hdiutil detach \"\(mount)\" -quiet") }
-
-    guard let files = try? FileManager.default.contentsOfDirectory(atPath: mount),
-          let app = files.first(where: { $0.hasSuffix(".app") }) else {
-        throw PMError.installFailed
-    }
-
-    guard shell("cp -R \"\(mount)/\(app)\" /Applications") == 0 else {
-        throw PMError.installFailed
-    }
-}
-
 // MARK: - Manager
 
 final class PackageManager {
 
-    private var packages: [String: Package] = [:]
+    private let installer = Installer()
 
-    init() {
-        ensureDirs()
+    func installParallel(_ pkgs: [String: Package]) {
 
-        if loadSources().isEmpty {
-            print("⚡ Adicionando source padrão...")
-            addSource("https://raw.githubusercontent.com/denenewton/brewsinho/refs/heads/master/package.json")
-        }
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "pm", attributes: .concurrent)
 
-        loadAll()
-    }
+        var success: [String] = []
+        var fail: [String] = []
 
-    private func loadAll() {
-        packages.removeAll()
+        for (name, pkg) in pkgs {
+            group.enter()
 
-        for src in loadSources() {
-            if let result = fetchPackages(from: src) {
-                packages.merge(result.packages) { $1 }
-            }
-        }
+            queue.async {
+                let ok = self.installer.install(pkg: pkg, name: name)
 
-        print("📦 \(packages.count) pacotes disponíveis")
-    }
-
-    func list() {
-        let db = loadInstalled()
-
-        for (k, pkg) in packages {
-            let status = db[k] != nil ? "✔" : "❌"
-            print("\(status) \(k) (\(pkg.version ?? "-"))")
-        }
-    }
-
-    func install(_ names: [String]) {
-        for name in names {
-            guard let pkg = packages[name] else {
-                print("❌ Não encontrado:", name)
-                continue
-            }
-
-            do {
-                let temp = "/tmp/\(UUID().uuidString).\(pkg.type)"
-
-                print("⬇️ \(pkg.name)...")
-                try downloadFile(url: pkg.url(), to: temp)
-
-                if let expected = pkg.sha256,
-                   let actual = sha256(file: temp),
-                   expected != actual {
-                    throw PMError.shaMismatch
+                DispatchQueue.main.async {
+                    if ok {
+                        success.append(name)
+                    } else {
+                        fail.append(name)
+                    }
+                    group.leave()
                 }
-
-                switch pkg.type {
-                case "zip":
-                    shell("unzip -q -o \"\(temp)\" -d /Applications")
-
-                case "dmg":
-                    try installDMG(temp)
-
-                case "pkg":
-                    shell("sudo installer -pkg \"\(temp)\" -target /")
-
-                default:
-                    throw PMError.installFailed
-                }
-
-                var db = loadInstalled()
-                db[name] = pkg.version ?? "unknown"
-                saveInstalled(db)
-
-                try? FileManager.default.removeItem(atPath: temp)
-
-                print("✅ \(name) instalado")
-
-            } catch {
-                print("❌ Falha:", name)
             }
         }
-    }
 
-    func uninstall(_ names: [String]) {
-        for name in names {
-            guard let pkg = packages[name] else {
-                print("❌ Não encontrado:", name)
-                continue
-            }
+        group.wait()
 
-            shell("rm -rf \"/Applications/\(pkg.app)\"")
-            pkg.uninstall?.forEach { shell("rm -rf \"\($0)\"") }
+        print("\n📊 Result:")
+        print("\(ANSI.green)✔ Success: \(success.count)\(ANSI.reset)")
+        success.forEach { print("  - \($0)") }
 
-            var db = loadInstalled()
-            db.removeValue(forKey: name)
-            saveInstalled(db)
-
-            print("🗑 Removido:", name)
+        if !fail.isEmpty {
+            print("\(ANSI.red)✖ Failed: \(fail.count)\(ANSI.reset)")
+            fail.forEach { print("  - \($0)") }
         }
     }
-
-    func upgradeAll() {
-        install(Array(loadInstalled().keys))
-    }
-
-    func update() {
-        loadAll()
-    }
-}
-
-// MARK: - CLI
-
-let pm = PackageManager()
-let args = CommandLine.arguments
-
-guard args.count >= 2 else {
-    print("""
-Uso:
-  tap <url>
-  list
-  install <pkg...>
-  uninstall <pkg...>
-  upgrade-all
-  update
-""")
-    exit(0)
-}
-
-switch args[1] {
-
-case "tap":
-    guard args.count >= 3 else { exit(1) }
-    addSource(args[2])
-
-case "list":
-    pm.list()
-
-case "install":
-    pm.install(Array(args.dropFirst(2)))
-
-case "uninstall":
-    pm.uninstall(Array(args.dropFirst(2)))
-
-case "upgrade-all":
-    pm.upgradeAll()
-
-case "update":
-    pm.update()
-
-default:
-    print("❌ Comando inválido")
 }
