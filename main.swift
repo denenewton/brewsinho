@@ -17,58 +17,61 @@ struct Package: Codable {
     let sha256: String?
     let uninstall: [String]?
 
-    func downloadURL() -> String {
-        let arch = ProcessInfo.processInfo.machineHardwareName
-        return arch.contains("arm") ? arm : intel
+    func url() -> String {
+        ProcessInfo.processInfo.isAppleSilicon ? arm : intel
     }
 }
 
-// MARK: - System Info
+// MARK: - System
 
 extension ProcessInfo {
-    var machineHardwareName: String {
+    var isAppleSilicon: Bool {
         var sysinfo = utsname()
         uname(&sysinfo)
-        return withUnsafePointer(to: &sysinfo.machine) {
+        let arch = withUnsafePointer(to: &sysinfo.machine) {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) {
                 String(cString: $0)
             }
         }
+        return arch.contains("arm")
     }
 }
 
 // MARK: - Paths
 
 let home = FileManager.default.homeDirectoryForCurrentUser
-let baseDir = home.appendingPathComponent(".mypm")
+let base = home.appendingPathComponent(".mypm")
 
-let sourcesFile = baseDir.appendingPathComponent("sources.json")
-let cacheFile = baseDir.appendingPathComponent("cache.json")
-let installedFile = baseDir.appendingPathComponent("installed.json")
+let sourcesFile = base.appendingPathComponent("sources.json")
+let cacheFile = base.appendingPathComponent("cache.json")
+let installedFile = base.appendingPathComponent("installed.json")
 
 func ensureDirs() {
-    try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+}
+
+// MARK: - Errors
+
+enum PMError: Error {
+    case invalidURL
+    case downloadFailed
+    case shaMismatch
+    case installFailed
 }
 
 // MARK: - Shell
 
 @discardableResult
-func shell(_ command: String) -> Int32 {
+func shell(_ cmd: String) -> Int32 {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    task.arguments = ["sh", "-c", command]
-
-    do {
-        try task.run()
-        task.waitUntilExit()
-        return task.terminationStatus
-    } catch {
-        print("❌ Erro shell")
-        return -1
-    }
+    task.arguments = ["sh", "-c", cmd]
+    try? task.run()
+    task.waitUntilExit()
+    return task.terminationStatus
 }
 
-// MARK: - JSON Helpers
+// MARK: - JSON
 
 func loadJSON<T: Decodable>(_ url: URL) -> T? {
     guard let data = try? Data(contentsOf: url) else { return nil }
@@ -79,6 +82,25 @@ func saveJSON<T: Encodable>(_ obj: T, to url: URL) {
     if let data = try? JSONEncoder().encode(obj) {
         try? data.write(to: url)
     }
+}
+
+// MARK: - Normalize URL
+
+func normalizeGitHubURL(_ url: String) -> String {
+    var fixed = url
+
+    if fixed.contains("github.com") {
+        fixed = fixed
+            .replacingOccurrences(of: "github.com", with: "raw.githubusercontent.com")
+            .replacingOccurrences(of: "/blob/", with: "/")
+            .replacingOccurrences(of: "/refs/heads/", with: "/")
+    }
+
+    if fixed.hasSuffix("package.json") {
+        fixed = fixed.replacingOccurrences(of: "package.json", with: "packages.json")
+    }
+
+    return fixed
 }
 
 // MARK: - Sources
@@ -92,11 +114,15 @@ func saveSources(_ sources: [String]) {
 }
 
 func addSource(_ url: String) {
+    let fixed = normalizeGitHubURL(url)
+
     var sources = loadSources()
-    if !sources.contains(url) {
-        sources.append(url)
+    if !sources.contains(fixed) {
+        sources.append(fixed)
         saveSources(sources)
-        print("✅ Tap adicionado")
+        print("✅ Tap adicionado:", fixed)
+    } else {
+        print("⚠️ Tap já existe")
     }
 }
 
@@ -112,28 +138,39 @@ func saveInstalled(_ db: [String: String]) {
 
 // MARK: - Download
 
-func downloadFile(url: String, to path: String) -> Bool {
-    let semaphore = DispatchSemaphore(value: 0)
+func downloadFile(url: String, to path: String) throws {
+    guard let u = URL(string: url) else { throw PMError.invalidURL }
 
-    let task = URLSession.shared.downloadTask(with: URL(string: url)!) { tempURL, _, _ in
-        if let tempURL = tempURL {
-            try? FileManager.default.moveItem(at: tempURL, to: URL(fileURLWithPath: path))
+    let sem = DispatchSemaphore(value: 0)
+    var ok = false
+
+    let task = URLSession.shared.downloadTask(with: u) { tmp, _, err in
+        defer { sem.signal() }
+        guard err == nil, let tmp else { return }
+
+        do {
+            try FileManager.default.moveItem(at: tmp, to: URL(fileURLWithPath: path))
+            ok = true
+        } catch {
+            ok = false
         }
-        semaphore.signal()
     }
 
     task.resume()
 
     while task.state == .running {
-        let progress = task.progress.fractionCompleted * 100
-        print("\r⬇️ \(Int(progress))%", terminator: "")
+        let p = Int(task.progress.fractionCompleted * 100)
+        print("\r⬇️ \(p)%", terminator: "")
         fflush(stdout)
         usleep(200_000)
     }
 
-    semaphore.wait()
+    sem.wait()
     print("")
-    return true
+
+    if !ok {
+        throw PMError.downloadFailed
+    }
 }
 
 // MARK: - SHA256
@@ -144,30 +181,68 @@ func sha256(file: String) -> String? {
     return hash.map { String(format: "%02x", $0) }.joined()
 }
 
-// MARK: - Fetch Packages
+// MARK: - Fetch
 
-func fetchPackages(from source: String) -> PackageList? {
-    if source.starts(with: "http") {
-        return fetchRemote(source)
+func fetchPackages(from src: String) -> PackageList? {
+    if src.starts(with: "http") {
+        return fetchRemote(src)
     } else {
-        return loadJSON(URL(fileURLWithPath: source))
+        return loadJSON(URL(fileURLWithPath: src))
     }
 }
 
 func fetchRemote(_ url: String) -> PackageList? {
-    print("🌐 Atualizando \(url)")
+    print("🌐 Atualizando:", url)
 
-    guard let data = try? Data(contentsOf: URL(string: url)!) else {
-        print("⚠️ Falha remota, usando cache")
+    guard let u = URL(string: url) else {
+        print("❌ URL inválida")
         return loadJSON(cacheFile)
     }
 
-    try? data.write(to: cacheFile)
+    do {
+        let data = try Data(contentsOf: u)
 
-    return try? JSONDecoder().decode(PackageList.self, from: data)
+        if let txt = String(data: data, encoding: .utf8),
+           txt.contains("<html") {
+            print("❌ HTML recebido (URL errada)")
+            return loadJSON(cacheFile)
+        }
+
+        let decoded = try JSONDecoder().decode(PackageList.self, from: data)
+        try? data.write(to: cacheFile)
+
+        print("✅ OK")
+        return decoded
+
+    } catch {
+        print("⚠️ Falha:", error.localizedDescription)
+        print("📦 Usando cache")
+        return loadJSON(cacheFile)
+    }
 }
 
-// MARK: - Package Manager
+// MARK: - DMG
+
+func installDMG(_ path: String) throws {
+    let mount = "/Volumes/mypm_\(UUID().uuidString)"
+
+    guard shell("hdiutil attach \"\(path)\" -mountpoint \"\(mount)\" -nobrowse -quiet") == 0 else {
+        throw PMError.installFailed
+    }
+
+    defer { shell("hdiutil detach \"\(mount)\" -quiet") }
+
+    guard let files = try? FileManager.default.contentsOfDirectory(atPath: mount),
+          let app = files.first(where: { $0.hasSuffix(".app") }) else {
+        throw PMError.installFailed
+    }
+
+    guard shell("cp -R \"\(mount)/\(app)\" /Applications") == 0 else {
+        throw PMError.installFailed
+    }
+}
+
+// MARK: - Manager
 
 final class PackageManager {
 
@@ -175,17 +250,19 @@ final class PackageManager {
 
     init() {
         ensureDirs()
-        loadAllSources()
-    }
 
-    private func loadAllSources() {
-        let sources = loadSources()
-
-        if sources.isEmpty {
-            print("⚠️ Nenhum tap configurado")
+        if loadSources().isEmpty {
+            print("⚡ Adicionando source padrão...")
+            addSource("https://raw.githubusercontent.com/denenewton/brewsinho/refs/heads/master/package.json")
         }
 
-        for src in sources {
+        loadAll()
+    }
+
+    private func loadAll() {
+        packages.removeAll()
+
+        for src in loadSources() {
             if let result = fetchPackages(from: src) {
                 packages.merge(result.packages) { $1 }
             }
@@ -194,103 +271,86 @@ final class PackageManager {
         print("📦 \(packages.count) pacotes disponíveis")
     }
 
-    private func isInstalled(_ name: String) -> Bool {
-        let db = loadInstalled()
-        return db[name] != nil
-    }
-
-    // MARK: - Commands
-
     func list() {
         let db = loadInstalled()
 
-        for (key, pkg) in packages {
-            let status = db[key] != nil ? "✔" : "❌"
-            print("\(status) \(key) (\(pkg.version ?? "-"))")
+        for (k, pkg) in packages {
+            let status = db[k] != nil ? "✔" : "❌"
+            print("\(status) \(k) (\(pkg.version ?? "-"))")
         }
     }
 
-    func install(_ name: String) {
-        guard let pkg = packages[name] else {
-            print("❌ Pacote não encontrado")
-            return
+    func install(_ names: [String]) {
+        for name in names {
+            guard let pkg = packages[name] else {
+                print("❌ Não encontrado:", name)
+                continue
+            }
+
+            do {
+                let temp = "/tmp/\(UUID().uuidString).\(pkg.type)"
+
+                print("⬇️ \(pkg.name)...")
+                try downloadFile(url: pkg.url(), to: temp)
+
+                if let expected = pkg.sha256,
+                   let actual = sha256(file: temp),
+                   expected != actual {
+                    throw PMError.shaMismatch
+                }
+
+                switch pkg.type {
+                case "zip":
+                    shell("unzip -q -o \"\(temp)\" -d /Applications")
+
+                case "dmg":
+                    try installDMG(temp)
+
+                case "pkg":
+                    shell("sudo installer -pkg \"\(temp)\" -target /")
+
+                default:
+                    throw PMError.installFailed
+                }
+
+                var db = loadInstalled()
+                db[name] = pkg.version ?? "unknown"
+                saveInstalled(db)
+
+                try? FileManager.default.removeItem(atPath: temp)
+
+                print("✅ \(name) instalado")
+
+            } catch {
+                print("❌ Falha:", name)
+            }
         }
-
-        let db = loadInstalled()
-
-        if let installedVersion = db[name],
-           installedVersion == pkg.version {
-            print("⚠️ Já atualizado")
-            return
-        }
-
-        let temp = "/tmp/\(UUID().uuidString).\(pkg.type)"
-
-        print("⬇️ \(pkg.name)...")
-        downloadFile(url: pkg.downloadURL(), to: temp)
-
-        if let expected = pkg.sha256,
-           let actual = sha256(file: temp),
-           expected != actual {
-            print("❌ SHA256 inválido")
-            return
-        }
-
-        switch pkg.type {
-        case "zip":
-            shell("unzip -q -o \"\(temp)\" -d /Applications")
-
-        case "dmg":
-            shell("hdiutil attach \"\(temp)\" -nobrowse -quiet")
-            shell("cp -R /Volumes/*/*.app /Applications")
-            shell("hdiutil detach /Volumes/* -quiet")
-
-        case "pkg":
-            shell("sudo installer -pkg \"\(temp)\" -target /")
-
-        default:
-            print("❌ Tipo inválido")
-        }
-
-        var newDB = db
-        newDB[name] = pkg.version ?? "unknown"
-        saveInstalled(newDB)
-
-        shell("rm \"\(temp)\"")
-
-        print("✅ Instalado")
     }
 
-    func uninstall(_ name: String) {
-        guard let pkg = packages[name] else { return }
+    func uninstall(_ names: [String]) {
+        for name in names {
+            guard let pkg = packages[name] else {
+                print("❌ Não encontrado:", name)
+                continue
+            }
 
-        shell("rm -rf \"/Applications/\(pkg.app)\"")
+            shell("rm -rf \"/Applications/\(pkg.app)\"")
+            pkg.uninstall?.forEach { shell("rm -rf \"\($0)\"") }
 
-        pkg.uninstall?.forEach {
-            shell("rm -rf \"\($0)\"")
+            var db = loadInstalled()
+            db.removeValue(forKey: name)
+            saveInstalled(db)
+
+            print("🗑 Removido:", name)
         }
-
-        var db = loadInstalled()
-        db.removeValue(forKey: name)
-        saveInstalled(db)
-
-        print("🗑 Removido")
-    }
-
-    func upgrade(_ name: String) {
-        uninstall(name)
-        install(name)
     }
 
     func upgradeAll() {
-        let db = loadInstalled()
-        for key in db.keys {
-            upgrade(key)
-        }
+        install(Array(loadInstalled().keys))
     }
 
     func update() {
-        loadAllSources()
+        loadAll()
     }
 }
 
@@ -304,9 +364,8 @@ guard args.count >= 2 else {
 Uso:
   tap <url>
   list
-  install <pkg>
-  uninstall <pkg>
-  upgrade <pkg>
+  install <pkg...>
+  uninstall <pkg...>
   upgrade-all
   update
 """)
@@ -316,19 +375,17 @@ Uso:
 switch args[1] {
 
 case "tap":
+    guard args.count >= 3 else { exit(1) }
     addSource(args[2])
 
 case "list":
     pm.list()
 
 case "install":
-    pm.install(args[2])
+    pm.install(Array(args.dropFirst(2)))
 
 case "uninstall":
-    pm.uninstall(args[2])
-
-case "upgrade":
-    pm.upgrade(args[2])
+    pm.uninstall(Array(args.dropFirst(2)))
 
 case "upgrade-all":
     pm.upgradeAll()
