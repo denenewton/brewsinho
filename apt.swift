@@ -1,199 +1,419 @@
-// ==============================================
-// Swift Homebrew Clone - Core Package Manager
-// Features:
-// - Taps (git-based repos)
-// - Formula system
-// - Install / Uninstall / List
-// - Versioned packages (Java-ready)
-// - Switch system (JAVA_HOME style)
-// - Simple dependency-ready architecture
-// ==============================================
-
 import Foundation
+import CryptoKit
+
+// MARK: - ANSI
+
+enum ANSI {
+    static let reset = "\u{001B}[0m"
+    static let bold = "\u{001B}[1m"
+    static let red = "\u{001B}[31m"
+    static let green = "\u{001B}[32m"
+    static let yellow = "\u{001B}[33m"
+}
 
 // MARK: - Models
 
-struct PackageVersion: Codable {
-    let intel: String
-    let arm: String
-    let type: String
+struct PackageList: Codable {
+    let packages: [String: Package]
 }
 
 struct Package: Codable {
     let name: String
-    let versions: [String: PackageVersion]
-}
+    let version: String?
+    let intel: String
+    let arm: String
+    let type: String
+    let app: String
+    let sha256: String?
+    let uninstall: [String]?
 
-struct Repo: Codable {
-    let packages: [String: Package]
-}
-
-// MARK: - ANSI UI
-
-enum ANSI {
-    static let reset = "\u{001B}[0m"
-    static let green = "\u{001B}[32m"
-    static let red = "\u{001B}[31m"
-    static let cyan = "\u{001B}[36m"
-    static let bold = "\u{001B}[1m"
-}
-
-// MARK: - Tap System
-
-class TapManager {
-    private var taps: [String: String] = [
-        "core": "https://example.com/core.json",
-        "java": "https://example.com/java.json"
-    ]
-
-    func listTaps() {
-        print("\n📦 Available taps:")
-        taps.forEach { print(" - \($0.key): \($0.value)") }
-    }
-
-    func addTap(name: String, url: String) {
-        taps[name] = url
-        print("\(ANSI.green)✔ Tap added: \(name)\(ANSI.reset)")
-    }
-
-    func getTap(_ name: String) -> String? {
-        return taps[name]
+    func url() -> String {
+        ProcessInfo.processInfo.isAppleSilicon ? arm : intel
     }
 }
 
-// MARK: - Package Manager Core
+// MARK: - Arch
 
-class PackageManager {
-
-    var repos: [String: Repo] = [:]
-    var installed: [String: String] = [:] // package -> version
-
-    func loadMockRepo() {
-        let java = Package(
-            name: "Temurin JDK",
-            versions: [
-                "21": PackageVersion(
-                    intel: "https://example.com/jdk21-intel.pkg",
-                    arm: "https://example.com/jdk21-arm.pkg",
-                    type: "pkg"
-                ),
-                "17": PackageVersion(
-                    intel: "https://example.com/jdk17-intel.pkg",
-                    arm: "https://example.com/jdk17-arm.pkg",
-                    type: "pkg"
-                )
-            ]
-        )
-
-        repos["core"] = Repo(packages: ["temurin": java])
-    }
-
-    func list() {
-        print("\n📦 Installed packages:")
-        if installed.isEmpty {
-            print(" - none")
-            return
+extension ProcessInfo {
+    var isAppleSilicon: Bool {
+        var sysinfo = utsname()
+        uname(&sysinfo)
+        let arch = withUnsafePointer(to: &sysinfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+                String(cString: $0)
+            }
         }
-        installed.forEach { print(" - \($0.key) @ \($0.value)") }
+        return arch.contains("arm")
+    }
+}
+
+// MARK: - Paths
+
+let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mypm")
+let sourcesFile = base.appendingPathComponent("sources.json")
+let cacheFile = base.appendingPathComponent("cache.json")
+let installedFile = base.appendingPathComponent("installed.json")
+
+func ensureDirs() {
+    try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+}
+
+// MARK: - JSON
+
+func loadJSON<T: Decodable>(_ url: URL) -> T? {
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(T.self, from: data)
+}
+
+func saveJSON<T: Encodable>(_ obj: T, to url: URL) {
+    if let data = try? JSONEncoder().encode(obj) {
+        try? data.write(to: url)
+    }
+}
+
+// MARK: - Sources
+
+func loadSources() -> [String] {
+    loadJSON(sourcesFile) ?? []
+}
+
+func saveSources(_ s: [String]) {
+    saveJSON(s, to: sourcesFile)
+}
+
+func addSource(_ url: String) {
+    var s = loadSources()
+    if !s.contains(url) {
+        s.append(url)
+        saveSources(s)
+        print("✔ Tap adicionado")
+    } else {
+        print("⚠ Tap já existe")
+    }
+}
+
+// MARK: - Installed
+
+func loadInstalled() -> [String: String] {
+    loadJSON(installedFile) ?? [:]
+}
+
+func saveInstalled(_ db: [String: String]) {
+    saveJSON(db, to: installedFile)
+}
+
+// MARK: - SHA
+
+func sha256(file: String) -> String? {
+    guard let data = FileManager.default.contents(atPath: file) else { return nil }
+    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+// MARK: - Shell
+
+@discardableResult
+func shell(_ cmd: String) -> Int32 {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+    task.arguments = ["-c", cmd]
+    try? task.run()
+    task.waitUntilExit()
+    return task.terminationStatus
+}
+
+@discardableResult
+func shellFull(_ cmd: String) -> (Int32, String) {
+    let task = Process()
+    let pipe = Pipe()
+
+    task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+    task.arguments = ["-c", cmd]
+    task.standardOutput = pipe
+    task.standardError = pipe
+
+    try? task.run()
+    task.waitUntilExit()
+
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    let output = String(data: data, encoding: .utf8) ?? ""
+
+    return (task.terminationStatus, output)
+}
+
+// MARK: - PKG Installer FIX (CORE)
+
+func installPKG(_ file: String, name: String) -> Bool {
+
+    print("📦 Installing PKG: \(name)")
+
+    guard FileManager.default.fileExists(atPath: file) else {
+        print("✖ File not found")
+        return false
     }
 
-    func search(_ name: String) {
-        print("\n🔎 Searching for \(name)...")
-        repos.forEach { _, repo in
-            repo.packages.forEach { key, pkg in
-                if key.contains(name) {
-                    print(" - \(pkg.name) (\(key))")
-                }
+    let (code, output) = shellFull("sudo installer -pkg \"\(file)\" -target /")
+
+    print(output)
+
+    if code != 0 {
+        print("✖ installer failed: \(code)")
+        return false
+    }
+
+    // verify system receipt (best effort)
+    let (_, receipts) = shellFull("pkgutil --pkgs")
+
+    if receipts.lowercased().contains(name.lowercased()) {
+        print("✔ Receipt detected")
+        return true
+    }
+
+    // fallback verification
+    let (_, apps) = shellFull("ls /Applications")
+
+    if apps.lowercased().contains(name.lowercased()) {
+        print("✔ Installed (Applications check)")
+        return true
+    }
+
+    print("⚠ Installed but not verifiable")
+    return true
+}
+
+// MARK: - Spinner UI
+
+final class LiveUI {
+    private let frames = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
+    private var i = 0
+    private var running = false
+    private var text = ""
+
+    func start(_ initial: String) {
+        text = initial
+        running = true
+
+        DispatchQueue.global().async {
+            while self.running {
+                let frame = self.frames[self.i % self.frames.count]
+                print("\r\(frame) \(self.text)", terminator: "")
+                fflush(stdout)
+                usleep(100_000)
+                self.i += 1
             }
         }
     }
 
-    func install(package name: String, version: String) {
-        guard let repo = repos["core"],
-              let pkg = repo.packages[name],
-              let ver = pkg.versions[version] else {
-            print("\(ANSI.red)❌ Package not found\(ANSI.reset)")
-            return
-        }
-
-        let url = isAppleSilicon() ? ver.arm : ver.intel
-
-        print("\n⬇️ Downloading \(pkg.name) \(version)")
-        print("   URL: \(url)")
-
-        // simulate install
-        sleep(1)
-
-        installed[name] = version
-        print("\(ANSI.green)✔ Installed \(name) @ \(version)\(ANSI.reset)")
+    func update(_ newText: String) {
+        text = newText
     }
 
-    func uninstall(_ name: String) {
-        guard installed[name] != nil else {
-            print("\(ANSI.red)❌ Not installed\(ANSI.reset)")
-            return
-        }
-
-        installed.removeValue(forKey: name)
-        print("\(ANSI.green)✔ Uninstalled \(name)\(ANSI.reset)")
-    }
-
-    func switchVersion(package name: String, version: String) {
-        guard installed[name] != nil else {
-            print("\(ANSI.red)❌ Package not installed\(ANSI.reset)")
-            return
-        }
-
-        installed[name] = version
-
-        if name.contains("temurin") {
-            let javaHome = "/Library/Java/JavaVirtualMachines/\(name)-\(version).jdk/Contents/Home"
-            setenv("JAVA_HOME", javaHome, 1)
-
-            var path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-            path = "\(javaHome)/bin:" + path
-            setenv("PATH", path, 1)
-
-            print("\(ANSI.cyan)☕ Switched Java to \(version)\(ANSI.reset)")
-        }
-    }
-
-    func upgradeAll() {
-        print("\n⬆️ Upgrading all packages...")
-        installed.forEach { name, _ in
-            print(" - upgrading \(name)...")
-        }
-        print("\(ANSI.green)✔ All packages up to date\(ANSI.reset)")
+    func stop(success: Bool, message: String) {
+        running = false
+        let symbol = success ? "✔" : "✖"
+        print("\r\(symbol) \(message)           ")
     }
 }
 
-// MARK: - System Utils
+// MARK: - Downloader
 
-func isAppleSilicon() -> Bool {
-    return ProcessInfo.processInfo.machineArchitecture.contains("arm")
+final class Downloader: NSObject, URLSessionDownloadDelegate {
+
+    var progressHandler: ((Double) -> Void)?
+    var completion: ((URL?) -> Void)?
+
+    func download(url: URL) {
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        session.downloadTask(with: url).resume()
+    }
+
+    func urlSession(_ session: URLSession,
+                    downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        progressHandler?(p)
+    }
+
+    func urlSession(_ session: URLSession,
+                    downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        completion?(location)
+    }
+}
+
+// MARK: - Installer
+
+final class Installer {
+
+    func isJavaInstalled() -> Bool {
+        let path = "/Library/Java/JavaVirtualMachines"
+        guard let items = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+            return false
+        }
+        return items.contains { $0.contains("jdk") || $0.contains("temurin") }
+    }
+
+    func install(name: String, pkg: Package) -> Bool {
+
+        let ui = LiveUI()
+        ui.start("Installing \(name)")
+
+        guard let url = URL(string: pkg.url()) else {
+            ui.stop(success: false, message: "Invalid URL")
+            return false
+        }
+
+        let downloader = Downloader()
+        let sem = DispatchSemaphore(value: 0)
+
+        var filePath: String?
+
+        downloader.progressHandler = { progress in
+            let percent = Int(progress * 100)
+            ui.update("Installing \(name) (\(percent)%)")
+        }
+
+        downloader.completion = { location in
+            guard let location else {
+                sem.signal()
+                return
+            }
+
+            let dest = "/tmp/\(UUID().uuidString).\(pkg.type)"
+            try? FileManager.default.moveItem(at: location, to: URL(fileURLWithPath: dest))
+            filePath = dest
+            sem.signal()
+        }
+
+        downloader.download(url: url)
+        sem.wait()
+
+        guard let file = filePath else {
+            ui.stop(success: false, message: "Download failed")
+            return false
+        }
+
+        ui.update("Installing \(name)")
+
+        var ok = false
+
+        switch pkg.type {
+
+        case "pkg":
+            ok = installPKG(file, name: name)
+
+        case "dmg":
+            ok = shell("hdiutil attach \"\(file)\" -nobrowse -quiet") == 0
+
+        case "zip":
+            ok = shell("unzip -q -o \"\(file)\" -d /Applications") == 0
+
+        case "jdk", "java-lts":
+            ok = installPKG(file, name: name)
+
+            if ok && isJavaInstalled() {
+                shell("java -version")
+                ui.stop(success: true, message: "Java instalado")
+                return true
+            }
+
+        default:
+            ok = false
+        }
+
+        ui.stop(success: ok, message: ok ? "Installed \(name)" : "Failed \(name)")
+        return ok
+    }
+}
+
+// MARK: - Manager (unchanged)
+
+final class PackageManager {
+
+    private var packages: [String: Package] = [:]
+    private let installer = Installer()
+
+    init() {
+        ensureDirs()
+
+        if loadSources().isEmpty {
+            addSource("https://raw.githubusercontent.com/denenewton/brewsinho/refs/heads/master/package.json")
+        }
+
+        update()
+    }
+
+    func update() {
+        packages.removeAll()
+
+        for src in loadSources() {
+            if let p = fetchPackages(from: src) {
+                packages.merge(p.packages) { $1 }
+            }
+        }
+
+        print("✔ \(packages.count) pacotes carregados")
+    }
+
+    func list() {
+        let db = loadInstalled()
+
+        print("\nInstalled:\n")
+        for (k, _) in packages {
+            if db[k] != nil {
+                print("✔ \(k)")
+            }
+        }
+
+        print("\nAvailable:\n")
+        for (k, _) in packages {
+            if db[k] == nil {
+                print("• \(k)")
+            }
+        }
+    }
+
+    func install(_ names: [String]) {
+
+        for name in names {
+            guard let pkg = packages[name] else {
+                print("✖ Não encontrado: \(name)")
+                continue
+            }
+
+            let ok = installer.install(name: name, pkg: pkg)
+
+            if ok {
+                var db = loadInstalled()
+                db[name] = pkg.version ?? "unknown"
+                saveInstalled(db)
+            }
+        }
+    }
+}
+
+// MARK: - Fetch
+
+func fetchPackages(from url: String) -> PackageList? {
+    guard let u = URL(string: url),
+          let data = try? Data(contentsOf: u),
+          let decoded = try? JSONDecoder().decode(PackageList.self, from: data) else {
+        return loadJSON(cacheFile)
+    }
+
+    try? data.write(to: cacheFile)
+    return decoded
 }
 
 // MARK: - CLI
 
-let args = CommandLine.arguments
 let pm = PackageManager()
-pm.loadMockRepo()
-let tap = TapManager()
+let args = CommandLine.arguments
 
-if args.count < 2 {
-    print("""
-    ⚡ Swift Brew Clone
-
-    Commands:
-      list
-      search <name>
-      install <pkg> <version>
-      uninstall <pkg>
-      switch <pkg> <version>
-      upgrade-all
-      tap list
-      tap add <name> <url>
-    """)
+guard args.count >= 2 else {
+    print("list | install | update | tap")
     exit(0)
 }
 
@@ -202,30 +422,14 @@ switch args[1] {
 case "list":
     pm.list()
 
-case "search":
-    pm.search(args.dropFirst(2).first ?? "")
-
 case "install":
-    if args.count >= 4 {
-        pm.install(package: args[2], version: args[3])
-    }
-
-case "uninstall":
-    pm.uninstall(args[2])
-
-case "switch":
-    pm.switchVersion(package: args[2], version: args[3])
-
-case "upgrade-all":
-    pm.upgradeAll()
+    pm.install(Array(args.dropFirst(2)))
 
 case "tap":
-    if args.count >= 3 && args[2] == "list" {
-        tap.listTaps()
-    } else if args.count >= 5 && args[2] == "add" {
-        tap.addTap(name: args[3], url: args[4])
+    if args.count > 2 {
+        addSource(args[2])
     }
 
 default:
-    print("❌ Unknown command")
+    print("unknown command")
 }

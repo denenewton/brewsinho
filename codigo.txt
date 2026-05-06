@@ -1,0 +1,205 @@
+import Foundation
+import CryptoKit
+
+// MARK: - ANSI e UI
+enum ANSI {
+    static let reset = "\u{001B}[0m"
+    static let bold = "\u{001B}[1m"
+    static let green = "\u{001B}[32m"
+    static let red = "\u{001B}[31m"
+    static let hideCursor = "\u{001B}[?25l"
+    static let showCursor = "\u{001B}[?25h"
+}
+
+// MARK: - Models
+struct PackageList: Codable {
+    let packages: [String: Package]
+}
+
+struct Package: Codable {
+    let name: String
+    let version: String?
+    let intel: String
+    let arm: String
+    let type: String // dmg, zip, pkg, binary
+    let app: String  // Nome do executável ou .app
+    let sha256: String?
+
+    func url() -> String {
+        ProcessInfo.processInfo.isAppleSilicon ? arm : intel
+    }
+}
+
+// MARK: - Paths (Foco em Isolamento)
+let home = FileManager.default.homeDirectoryForCurrentUser
+let baseDir = home.appendingPathComponent(".mypm")
+let appsDir = baseDir.appendingPathComponent("Applications")
+let binDir = baseDir.appendingPathComponent("bin")
+let cacheFile = baseDir.appendingPathComponent("cache.json")
+let installedFile = baseDir.appendingPathComponent("installed.json")
+
+func ensureDirs() {
+    [baseDir, appsDir, binDir].forEach {
+        try? FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true)
+    }
+}
+
+// MARK: - Arch Helper
+extension ProcessInfo {
+    var isAppleSilicon: Bool {
+        var sysinfo = utsname()
+        uname(&sysinfo)
+        let arch = withUnsafePointer(to: &sysinfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+        return arch.contains("arm")
+    }
+}
+
+// MARK: - Spinner UI
+final class LiveUI {
+    private let frames = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
+    private var i = 0
+    private var running = false
+    private var text = ""
+
+    func start(_ initial: String) {
+        print(ANSI.hideCursor, terminator: "")
+        text = initial
+        running = true
+        DispatchQueue.global().async {
+            while self.running {
+                let frame = self.frames[self.i % self.frames.count]
+                print("\r\(ANSI.bold)\(ANSI.green)\(frame)\(ANSI.reset) \(self.text)", terminator: "")
+                fflush(stdout)
+                usleep(100_000)
+                self.i += 1
+            }
+        }
+    }
+
+    func update(_ newText: String) { self.text = newText }
+
+    func stop(success: Bool, message: String) {
+        running = false
+        print(ANSI.showCursor, terminator: "")
+        let symbol = success ? "\(ANSI.green)✔\(ANSI.reset)" : "\(ANSI.red)✖\(ANSI.reset)"
+        print("\r\(symbol) \(message)           ")
+    }
+}
+
+// MARK: - Shell Runner
+@discardableResult
+func shell(_ cmd: String) -> Int32 {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    task.arguments = ["sh", "-c", cmd]
+    try? task.run()
+    task.waitUntilExit()
+    return task.terminationStatus
+}
+
+// MARK: - Downloader (Simplificado para o exemplo)
+final class Downloader: NSObject, URLSessionDownloadDelegate {
+    var completion: ((URL?) -> Void)?
+    var progress: ((Double) -> Void)?
+
+    func download(url: URL) {
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        session.downloadTask(with: url).resume()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        progress?(p)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        completion?(location)
+    }
+}
+
+// MARK: - Installer (A lógica principal modificada)
+final class Installer {
+
+    func install(name: String, pkg: Package) {
+        let ui = LiveUI()
+        ui.start("Preparando \(name)...")
+
+        guard let url = URL(string: pkg.url()) else {
+            ui.stop(success: false, message: "URL Inválida")
+            return
+        }
+
+        let sem = DispatchSemaphore(value: 0)
+        let downloader = Downloader()
+        var downloadedURL: URL?
+
+        downloader.progress = { p in ui.update("Baixando \(name) (\(Int(p*100))%)") }
+        downloader.completion = { loc in downloadedURL = loc; sem.signal() }
+        downloader.download(url: url)
+        sem.wait()
+
+        guard let tempFile = downloadedURL else {
+            ui.stop(success: false, message: "Download falhou")
+            return
+        }
+
+        ui.update("Instalando \(name) localmente...")
+
+        var ok = false
+        switch pkg.type {
+        case "dmg":
+            ok = installDMG(tempFile.path, name: name)
+        case "zip":
+            ok = shell("unzip -q -o \"\(tempFile.path)\" -d \"\(appsDir.path)\"") == 0
+        case "pkg":
+            // Extração limpa: expande o conteúdo sem rodar o instalador do sistema
+            let extractPath = appsDir.appendingPathComponent(name)
+            ok = shell("pkgutil --expand-full \"\(tempFile.path)\" \"\(extractPath.path)\"") == 0
+        case "binary":
+            let dest = binDir.appendingPathComponent(name)
+            try? FileManager.default.moveItem(at: tempFile, to: dest)
+            ok = shell("chmod +x \"\(dest.path)\"") == 0
+        default:
+            break
+        }
+
+        if ok {
+            ui.stop(success: true, message: "\(name) instalado em \(baseDir.path)")
+            registrarInstalacao(name: name, version: pkg.version ?? "1.0")
+        } else {
+            ui.stop(success: false, message: "Falha na instalação de \(name)")
+        }
+    }
+
+    private func installDMG(_ path: String, name: String) -> Bool {
+        let mount = "/Volumes/mypm_\(UUID().uuidString)"
+        shell("hdiutil attach \"\(path)\" -mountpoint \"\(mount)\" -nobrowse -quiet")
+
+        defer { shell("hdiutil detach \"\(mount)\" -quiet") }
+
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: mount)) ?? []
+        if let appName = files.first(where: { $0.hasSuffix(".app") }) {
+            return shell("cp -R \"\(mount)/\(appName)\" \"\(appsDir.path)\"") == 0
+        }
+        return false
+    }
+
+    private func registrarInstalacao(name: String, version: String) {
+        var installed = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: installedFile))) ?? [:]
+        installed[name] = version
+        if let data = try? JSONEncoder().encode(installed) {
+            try? data.write(to: installedFile)
+        }
+    }
+}
+
+// MARK: - Teste
+ensureDirs()
+let manager = Installer()
+// Exemplo de uso fictício (ajuste com seu JSON real)
+// let p = Package(name: "Exemplo", version: "1.0", intel: "url...", arm: "url...", type: "zip", app: "App", sha256: nil)
+// manager.install(name: "Exemplo", pkg: p)
+
+print("\n🚀 Para usar os binários, adicione ao seu .zshrc: export PATH=\"$HOME/.mypm/bin:$PATH\"")

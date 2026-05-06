@@ -86,9 +86,7 @@
       "type": "zip",
       "app": "Postman.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Postman"
-      ]
+      "uninstall": ["~/Library/Application Support/Postman"]
     },
     "iterm2": {
       "name": "iTerm2",
@@ -98,9 +96,7 @@
       "type": "zip",
       "app": "iTerm.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Preferences/com.googlecode.iterm2.plist"
-      ]
+      "uninstall": ["~/Library/Preferences/com.googlecode.iterm2.plist"]
     },
     "docker": {
       "name": "Docker Desktop",
@@ -123,9 +119,7 @@
       "type": "dmg",
       "app": "Notion.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Notion"
-      ]
+      "uninstall": ["~/Library/Application Support/Notion"]
     },
     "obsidian": {
       "name": "Obsidian",
@@ -135,9 +129,7 @@
       "type": "dmg",
       "app": "Obsidian.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/obsidian"
-      ]
+      "uninstall": ["~/Library/Application Support/obsidian"]
     },
     "figma": {
       "name": "Figma",
@@ -147,9 +139,7 @@
       "type": "dmg",
       "app": "Figma.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Figma"
-      ]
+      "uninstall": ["~/Library/Application Support/Figma"]
     },
     "vlc": {
       "name": "VLC",
@@ -160,7 +150,9 @@
       "app": "VLC.app",
       "sha256": null,
       "uninstall": [
-        "~/Library/Application Support/org.videolan.vlc"
+        "~/Library/Application Support/org.videolan.vlc",
+        "~/Library/Preferences/org.videolan.vlc.plist",
+        "~/Library/Caches/org.videolan.vlc"
       ]
     },
     "github_desktop": {
@@ -171,9 +163,7 @@
       "type": "dmg",
       "app": "GitHub Desktop.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/GitHub Desktop"
-      ]
+      "uninstall": ["~/Library/Application Support/GitHub Desktop"]
     },
     "zoom": {
       "name": "Zoom",
@@ -183,9 +173,7 @@
       "type": "pkg",
       "app": "zoom.us.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/zoom.us"
-      ]
+      "uninstall": ["~/Library/Application Support/zoom.us"]
     },
     "microsoft_teams": {
       "name": "Microsoft Teams",
@@ -195,9 +183,7 @@
       "type": "pkg",
       "app": "Microsoft Teams.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Microsoft/Teams"
-      ]
+      "uninstall": ["~/Library/Application Support/Microsoft/Teams"]
     },
     "whatsapp": {
       "name": "WhatsApp Desktop",
@@ -207,9 +193,7 @@
       "type": "dmg",
       "app": "WhatsApp.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/WhatsApp"
-      ]
+      "uninstall": ["~/Library/Application Support/WhatsApp"]
     },
     "telegram": {
       "name": "Telegram",
@@ -219,9 +203,7 @@
       "type": "dmg",
       "app": "Telegram.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Telegram Desktop"
-      ]
+      "uninstall": ["~/Library/Application Support/Telegram Desktop"]
     },
     "signal": {
       "name": "Signal",
@@ -231,9 +213,7 @@
       "type": "dmg",
       "app": "Signal.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Signal"
-      ]
+      "uninstall": ["~/Library/Application Support/Signal"]
     },
     "android_studio": {
       "name": "Android Studio",
@@ -243,9 +223,7 @@
       "type": "dmg",
       "app": "Android Studio.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Google/AndroidStudio*"
-      ]
+      "uninstall": ["~/Library/Application Support/Google/AndroidStudio*"]
     },
     "blender": {
       "name": "Blender",
@@ -255,9 +233,7 @@
       "type": "dmg",
       "app": "Blender.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Blender"
-      ]
+      "uninstall": ["~/Library/Application Support/Blender"]
     },
     "cursor": {
       "name": "Cursor AI Editor",
@@ -267,17 +243,15 @@
       "type": "dmg",
       "app": "Cursor.app",
       "sha256": null,
-      "uninstall": [
-        "~/Library/Application Support/Cursor"
-      ]
+      "uninstall": ["~/Library/Application Support/Cursor"]
     },
 
     "java": {
-      "name": "Eclipse Temurin JDK (OpenJDK)",
-      "version": "21 (LTS)",
+      "name": "Eclipse Temurin JDK 21 LTS",
+      "version": "21",
       "intel": "https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_x64_mac_hotspot.pkg",
       "arm": "https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_aarch64_mac_hotspot.pkg",
-      "type": "pkg",
+      "type": "jdk",
       "app": "Java Virtual Machine",
       "sha256": null,
       "uninstall": [
